@@ -448,6 +448,9 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                   <div className="pl-6 space-y-0.5">
                     {subject.topics.map((topic) => {
                       const active = selectedSubject === subject.id && selectedTopic === topic;
+                      const topicCount = catalog.lessons.filter(
+                        (l) => l.subjectId === subject.id && l.topicName === topic
+                      ).length;
                       return (
                         <button
                           key={topic}
@@ -463,7 +466,9 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                           }`}
                         >
                           <Folder className="w-3 h-3 shrink-0 opacity-60" />
-                          <span className="truncate">{topic}</span>
+                          <span className="truncate">
+                            {topic} <span className="opacity-60 tabular-nums">({topicCount})</span>
+                          </span>
                         </button>
                       );
                     })}
