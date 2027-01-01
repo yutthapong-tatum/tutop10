@@ -8,21 +8,26 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  ExternalLink,
   FileText,
   Folder,
   FolderOpen,
+  Info,
   Link2,
   Menu,
   RefreshCw,
   Search,
+  ShieldCheck,
+  Sparkles,
   Star,
   X,
 } from 'lucide-react';
-import { LessonItem, PortalCatalog } from '@/lib/types';
-import { LessonViewer } from './LessonViewer';
+import { DifficultyLevel, QualityReport, detectDifficultyFromText } from '@/lib/quality';
+import { PortalCatalog } from '@/lib/types';
 
 const STORAGE_DONE_KEY = 'tutop10_done_ids_v1';
 const STORAGE_FAV_KEY = 'tutop10_fav_ids_v1';
+const STORAGE_QUALITY_KEY = 'tutop10_quality_v1';
 
 function docTypeBadgeClass(docType: string): string {
   switch (docType.toUpperCase()) {
@@ -43,10 +48,35 @@ function docTypeBadgeClass(docType: string): string {
   }
 }
 
+function difficultyBadgeClass(diff: DifficultyLevel): string {
+  switch (diff) {
+    case 'Boss+':
+      return 'bg-rose-600 text-white border-rose-600';
+    case 'Boss':
+      return 'bg-purple-600 text-white border-purple-600';
+    case 'Std':
+    default:
+      return 'bg-emerald-600 text-white border-emerald-600';
+  }
+}
+
 function formatBytes(bytes?: number): string {
   if (!bytes) return '';
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderStars(stars: number) {
+  return (
+    <span className="inline-flex items-center gap-0.5 text-amber-500" title={`${stars} / 5 ดาว`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star
+          key={n}
+          className={`w-3.5 h-3.5 ${n <= stars ? 'fill-amber-400 text-amber-500' : 'text-slate-200'}`}
+        />
+      ))}
+    </span>
+  );
 }
 
 export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCatalog }) {
@@ -56,6 +86,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
   const [selectedSubject, setSelectedSubject] = useState<string>('all');
   const [selectedTopic, setSelectedTopic] = useState<string>('all');
   const [selectedType, setSelectedType] = useState<string>('all');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<'all' | DifficultyLevel>('all');
   const [onlySaved, setOnlySaved] = useState(false);
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -64,8 +95,9 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
     () => new Set(initialCatalog.subjects.map((s) => s.id))
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [expandedQualityId, setExpandedQualityId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [inspectingCount, setInspectingCount] = useState<number>(0);
 
   const [doneIds, setDoneIds] = useState<Set<string>>(() => {
     if (typeof window === 'undefined') return new Set();
@@ -87,6 +119,16 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
     }
   });
 
+  const [qualityMap, setQualityMap] = useState<Record<string, QualityReport>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const saved = localStorage.getItem(STORAGE_QUALITY_KEY);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -100,6 +142,60 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Automatic background quality & difficulty inspection for uncached lessons
+  useEffect(() => {
+    let cancelled = false;
+
+    async function inspectMissing() {
+      const missingIds = catalog.lessons
+        .map((l) => l.id)
+        .filter((id) => !qualityMap[id]);
+
+      if (missingIds.length === 0) return;
+
+      setInspectingCount(missingIds.length);
+      const batchSize = 4;
+
+      for (let i = 0; i < missingIds.length; i += batchSize) {
+        if (cancelled) return;
+        const batch = missingIds.slice(i, i + batchSize);
+        try {
+          const res = await fetch('/api/inspect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lessonIds: batch }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.reports && !cancelled) {
+              setQualityMap((prev) => {
+                const next = { ...prev, ...data.reports };
+                try {
+                  localStorage.setItem(STORAGE_QUALITY_KEY, JSON.stringify(next));
+                } catch {
+                  // Ignore storage quota errors
+                }
+                return next;
+              });
+            }
+          }
+        } catch {
+          // Continue next batch
+        }
+        if (!cancelled) {
+          setInspectingCount(Math.max(0, missingIds.length - (i + batchSize)));
+        }
+      }
+      if (!cancelled) setInspectingCount(0);
+    }
+
+    inspectMissing();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog.lessons]);
+
   const persistSet = (key: string, next: Set<string>) => {
     try {
       localStorage.setItem(key, JSON.stringify(Array.from(next)));
@@ -110,6 +206,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
 
   const toggleDone = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    e?.preventDefault();
     setDoneIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -121,6 +218,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
 
   const toggleFav = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    e?.preventDefault();
     setFavIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -132,6 +230,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
 
   const copyShareLink = async (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    e?.preventDefault();
     const url = `${window.location.origin}/lesson/${encodeURIComponent(id)}`;
     await navigator.clipboard.writeText(url);
     setCopiedId(id);
@@ -154,6 +253,16 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
     }
   };
 
+  const handleReinspectAll = () => {
+    try {
+      localStorage.removeItem(STORAGE_QUALITY_KEY);
+    } catch {
+      // Ignore
+    }
+    setQualityMap({});
+    setCatalog((prev) => ({ ...prev, lessons: [...prev.lessons] }));
+  };
+
   const toggleSubjectExpand = (id: string) => {
     setExpandedSubjects((prev) => {
       const next = new Set(prev);
@@ -171,18 +280,30 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
       if (selectedType !== 'all' && item.docType !== selectedType) return false;
       if (onlySaved && !favIds.has(item.id)) return false;
       if (onlyUnread && doneIds.has(item.id)) return false;
+
+      const report = qualityMap[item.id];
+      const diff = report?.difficulty ?? detectDifficultyFromText(`${item.fileName} ${item.title}`);
+      if (selectedDifficulty !== 'all' && diff !== selectedDifficulty) return false;
+
       if (q) {
-        const haystack = `${item.title} ${item.fileName} ${item.subjectName} ${item.topicName} ${item.docType}`.toLowerCase();
+        const haystack = `${item.title} ${item.fileName} ${item.subjectName} ${item.topicName} ${item.docType} ${diff}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-  }, [catalog.lessons, selectedSubject, selectedTopic, selectedType, onlySaved, onlyUnread, searchQuery, favIds, doneIds]);
-
-  const activeLesson: LessonItem | null = useMemo(
-    () => catalog.lessons.find((l) => l.id === activeLessonId) ?? null,
-    [catalog.lessons, activeLessonId]
-  );
+  }, [
+    catalog.lessons,
+    selectedSubject,
+    selectedTopic,
+    selectedType,
+    selectedDifficulty,
+    onlySaved,
+    onlyUnread,
+    searchQuery,
+    favIds,
+    doneIds,
+    qualityMap,
+  ]);
 
   const currentSubjectName =
     selectedSubject === 'all'
@@ -318,6 +439,31 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
           })}
         </div>
 
+        {/* Difficulty Filter */}
+        <div className="pt-3 border-t border-slate-200 space-y-1">
+          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            ระดับความยาก
+          </div>
+          <div className="grid grid-cols-4 gap-1 px-1">
+            {(['all', 'Std', 'Boss', 'Boss+'] as const).map((diff) => (
+              <button
+                key={diff}
+                onClick={() => {
+                  setSelectedDifficulty(diff);
+                  setMobileMenuOpen(false);
+                }}
+                className={`py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors ${
+                  selectedDifficulty === diff
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {diff === 'all' ? 'ทั้งหมด' : diff}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Document Type Filter */}
         <div className="pt-3 border-t border-slate-200 space-y-1">
           <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -412,129 +558,149 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
         </div>
       )}
 
-      {/* Main Content + Optional Split PDF Reader */}
-      <div className="flex-1 flex min-w-0 h-full">
-        {/* Lesson List Pane */}
-        <main
-          className={`flex flex-col min-w-0 h-full ${
-            activeLesson ? 'hidden lg:flex lg:w-[46%] lg:border-r lg:border-slate-200' : 'w-full'
-          }`}
-        >
-          {/* Top Bar */}
-          <header className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                onClick={() => setMobileMenuOpen(true)}
-                className="md:hidden p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                aria-label="Open menu"
-              >
-                <Menu className="w-4 h-4" />
-              </button>
-              <div className="min-w-0">
-                <div className="text-xs text-slate-500 flex items-center gap-1.5 truncate">
-                  <span>Drive</span>
-                  <span>/</span>
-                  <span className="font-medium text-slate-700">{currentSubjectName}</span>
-                  {selectedTopic !== 'all' && (
-                    <>
-                      <span>/</span>
-                      <span className="truncate">{selectedTopic}</span>
-                    </>
-                  )}
-                  {selectedType !== 'all' && (
-                    <>
-                      <span>/</span>
-                      <span className="text-blue-600 font-medium">{selectedType}</span>
-                    </>
-                  )}
-                </div>
-                <h1 className="text-base font-bold text-slate-900 truncate">
+      {/* Main Workspace (Full Width, Opens Lessons in New Tab) */}
+      <main className="flex-1 flex flex-col min-w-0 h-full">
+        {/* Top Bar */}
+        <header className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-xs text-slate-500 flex items-center gap-1.5 truncate">
+                <span>Drive</span>
+                <span>/</span>
+                <span className="font-medium text-slate-700">{currentSubjectName}</span>
+                {selectedTopic !== 'all' && (
+                  <>
+                    <span>/</span>
+                    <span className="truncate">{selectedTopic}</span>
+                  </>
+                )}
+                {selectedType !== 'all' && (
+                  <>
+                    <span>/</span>
+                    <span className="text-blue-600 font-medium">{selectedType}</span>
+                  </>
+                )}
+                {selectedDifficulty !== 'all' && (
+                  <>
+                    <span>/</span>
+                    <span className="text-purple-600 font-semibold">{selectedDifficulty}</span>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-base font-bold text-slate-900">
                   รายการบทเรียน ({filteredLessons.length})
                 </h1>
+                {inspectingCount > 0 ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                    <Sparkles className="w-3 h-3 animate-pulse" />
+                    กำลังตรวจคุณภาพอัตโนมัติ ({inspectingCount} ไฟล์)...
+                  </span>
+                ) : (
+                  <button
+                    onClick={handleReinspectAll}
+                    className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
+                    title="สั่งตรวจคุณภาพและระดับความยากของไฟล์ทั้งหมดใหม่"
+                  >
+                    <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                    <span>ตรวจคุณภาพอัตโนมัติแล้ว</span>
+                  </button>
+                )}
               </div>
             </div>
+          </div>
 
-            {/* Search Bar */}
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ค้นหาชื่อเรื่อง, วิชา, บท... (⌘K)"
-                className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+          {/* Search Bar */}
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ค้นหาชื่อเรื่อง, วิชา, Std, Boss... (⌘K)"
+              className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Optional Demo Banner */}
+        {catalog.mode === 'mock' && (
+          <div className="px-4 sm:px-6 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <span>
+              <strong>Demo Mode:</strong> ตอนนี้กำลังแสดงข้อมูลตัวอย่าง — ตั้งค่า{' '}
+              <code className="px-1 py-0.5 rounded bg-amber-100">.env.local</code> เพื่อเชื่อมต่อ
+              Google Drive จริง
+            </span>
+            {catalog.error && (
+              <span className="text-rose-700 font-medium">Drive Error: {catalog.error}</span>
+            )}
+          </div>
+        )}
+
+        {/* Lesson Rows */}
+        <div className="flex-1 overflow-y-auto p-3 sm:p-5">
+          {filteredLessons.length === 0 ? (
+            <div className="h-64 flex flex-col items-center justify-center text-center text-slate-400 space-y-2 border border-dashed border-slate-200 rounded-2xl">
+              <FileText className="w-8 h-8 opacity-40" />
+              <div className="text-sm font-medium text-slate-600">ไม่พบบทเรียนที่ตรงกับเงื่อนไข</div>
+              <button
+                onClick={() => {
+                  setSelectedSubject('all');
+                  setSelectedTopic('all');
+                  setSelectedType('all');
+                  setSelectedDifficulty('all');
+                  setOnlySaved(false);
+                  setOnlyUnread(false);
+                  setSearchQuery('');
+                }}
+                className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+              >
+                ล้างตัวกรองทั้งหมด
+              </button>
             </div>
-          </header>
+          ) : (
+            <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white">
+              {filteredLessons.map((lesson) => {
+                const isDone = doneIds.has(lesson.id);
+                const isFav = favIds.has(lesson.id);
+                const subj = catalog.subjects.find((s) => s.id === lesson.subjectId);
+                const report = qualityMap[lesson.id];
+                const difficulty =
+                  report?.difficulty ??
+                  detectDifficultyFromText(`${lesson.fileName} ${lesson.title}`);
+                const isDetailOpen = expandedQualityId === lesson.id;
 
-          {/* Optional Demo / Error Banner */}
-          {catalog.mode === 'mock' && (
-            <div className="px-4 sm:px-6 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <span>
-                <strong>Demo Mode:</strong> ตอนนี้กำลังแสดงข้อมูลตัวอย่าง — ตั้งค่า{' '}
-                <code className="px-1 py-0.5 rounded bg-amber-100">.env.local</code> เพื่อเชื่อมต่อ
-                Google Drive จริง (ดูคู่มือใน README.md)
-              </span>
-              {catalog.error && (
-                <span className="text-rose-700 font-medium">Drive Error: {catalog.error}</span>
-              )}
-            </div>
-          )}
-
-          {/* Lesson Rows */}
-          <div className="flex-1 overflow-y-auto p-3 sm:p-5">
-            {filteredLessons.length === 0 ? (
-              <div className="h-64 flex flex-col items-center justify-center text-center text-slate-400 space-y-2 border border-dashed border-slate-200 rounded-2xl">
-                <FileText className="w-8 h-8 opacity-40" />
-                <div className="text-sm font-medium text-slate-600">ไม่พบบทเรียนที่ตรงกับเงื่อนไข</div>
-                <button
-                  onClick={() => {
-                    setSelectedSubject('all');
-                    setSelectedTopic('all');
-                    setSelectedType('all');
-                    setOnlySaved(false);
-                    setOnlyUnread(false);
-                    setSearchQuery('');
-                  }}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
-                >
-                  ล้างตัวกรองทั้งหมด
-                </button>
-              </div>
-            ) : (
-              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white">
-                {filteredLessons.map((lesson) => {
-                  const isActive = activeLessonId === lesson.id;
-                  const isDone = doneIds.has(lesson.id);
-                  const isFav = favIds.has(lesson.id);
-                  const subj = catalog.subjects.find((s) => s.id === lesson.subjectId);
-
-                  return (
-                    <div
-                      key={lesson.id}
-                      onClick={() => setActiveLessonId(lesson.id)}
-                      className={`p-3.5 sm:px-4 cursor-pointer transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                        isActive ? 'bg-blue-50/80' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="min-w-0 space-y-1">
+                return (
+                  <div key={lesson.id} className="transition-colors hover:bg-slate-50/70">
+                    <div className="p-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      {/* Left: Clickable link opening in New Tab */}
+                      <a
+                        href={`/lesson/${encodeURIComponent(lesson.id)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-w-0 flex-1 space-y-1.5 group block"
+                      >
                         <div className="flex items-center gap-1.5 flex-wrap text-xs">
                           <span className="font-medium text-slate-600">
                             {subj?.icon ?? '📘'} {lesson.subjectName}
                           </span>
                           <span className="text-slate-300">•</span>
-                          <span className="text-slate-500 truncate max-w-[200px]">
-                            {lesson.topicName}
-                          </span>
                           <span
                             className={`px-2 py-0.5 rounded-md border text-[11px] font-medium ${docTypeBadgeClass(
                               lesson.docType
@@ -542,27 +708,107 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                           >
                             {lesson.docType}
                           </span>
-                        </div>
-                        <div className="font-semibold text-sm text-slate-900 flex items-center gap-2">
-                          <span className="truncate">{lesson.title}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-mono uppercase shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${difficultyBadgeClass(
+                              difficulty
+                            )}`}
+                          >
+                            {difficulty}
+                          </span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-mono uppercase">
                             {lesson.fileKind}
                           </span>
+                          {lesson.sizeBytes && (
+                            <span className="text-[11px] text-slate-400">
+                              {formatBytes(lesson.sizeBytes)}
+                            </span>
+                          )}
                         </div>
-                        {lesson.sizeBytes && (
-                          <div className="text-[11px] text-slate-400">
-                            {lesson.fileKind.toUpperCase()} • {formatBytes(lesson.sizeBytes)}
-                          </div>
-                        )}
-                      </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="font-semibold text-sm sm:text-[15px] text-slate-900 group-hover:text-blue-600 flex items-center gap-1.5">
+                          <span className="truncate">{lesson.title}</span>
+                          <ExternalLink className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 text-blue-500" />
+                        </div>
+
+                        {/* Quality Summary Strip */}
+                        <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                          {report ? (
+                            <>
+                              <span className="inline-flex items-center gap-1.5">
+                                {renderStars(report.stars)}
+                                <span className="font-semibold text-slate-700">
+                                  {report.stars}/5
+                                </span>
+                              </span>
+                              <span className="text-slate-300">|</span>
+                              <span
+                                className={`font-medium ${
+                                  report.verdict === 'พร้อมใช้งาน'
+                                    ? 'text-emerald-700'
+                                    : report.verdict === 'พอใช้ได้'
+                                      ? 'text-amber-700'
+                                      : 'text-rose-700'
+                                }`}
+                              >
+                                {report.verdict === 'พร้อมใช้งาน' ? '✅' : '⚠️'} {report.verdict}
+                              </span>
+                              {report.readiness.map((r) => (
+                                <span
+                                  key={r}
+                                  className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px]"
+                                >
+                                  {r}
+                                </span>
+                              ))}
+                              {report.pageCount && (
+                                <span className="text-slate-500 text-[11px]">
+                                  ({report.pageCount} หน้า)
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">
+                              กำลังวิเคราะห์คุณภาพไฟล์...
+                            </span>
+                          )}
+                        </div>
+                      </a>
+
+                      {/* Right: Action Buttons */}
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        {report && (
+                          <button
+                            onClick={() =>
+                              setExpandedQualityId((cur) => (cur === lesson.id ? null : lesson.id))
+                            }
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                              isDetailOpen
+                                ? 'bg-blue-50 border-blue-200 text-blue-700'
+                                : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                            }`}
+                            title="ดูรายละเอียดผลการตรวจคุณภาพ"
+                          >
+                            <Info className="w-3.5 h-3.5" />
+                            <span>รายละเอียด</span>
+                          </button>
+                        )}
+
+                        <a
+                          href={`/lesson/${encodeURIComponent(lesson.id)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 inline-flex items-center gap-1"
+                        >
+                          <span>เปิดแท็บใหม่</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+
                         <button
                           onClick={(e) => toggleFav(lesson.id, e)}
                           className={`p-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${
                             isFav
                               ? 'bg-amber-50 border-amber-200 text-amber-500'
-                              : 'border-transparent text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+                              : 'border-slate-200 text-slate-400 hover:bg-slate-100 hover:text-slate-600'
                           }`}
                           title="บันทึก Bookmark"
                         >
@@ -580,10 +826,10 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                           {isDone ? (
                             <>
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>อ่านแล้ว</span>
+                              <span>ทำแล้ว</span>
                             </>
                           ) : (
-                            <span>อ่าน</span>
+                            <span>เช็คทำแล้ว</span>
                           )}
                         </button>
 
@@ -606,27 +852,42 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                         </button>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </main>
 
-        {/* Split Lesson Viewer Pane */}
-        {activeLesson && (
-          <section className="flex-1 h-full min-w-0 bg-white">
-            <LessonViewer
-              lesson={activeLesson}
-              isDone={doneIds.has(activeLesson.id)}
-              isFav={favIds.has(activeLesson.id)}
-              onToggleDone={() => toggleDone(activeLesson.id)}
-              onToggleFav={() => toggleFav(activeLesson.id)}
-              onClose={() => setActiveLessonId(null)}
-            />
-          </section>
-        )}
-      </div>
+                    {/* Expandable Quality Inspection Details */}
+                    {isDetailOpen && report && (
+                      <div className="px-4 sm:px-5 pb-4 pt-1 bg-slate-50/80 border-t border-slate-100 text-xs space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-medium text-slate-800">{report.summary}</div>
+                          <span className="text-[11px] text-slate-500">
+                            คะแนนคุณภาพรวม: {report.score}/100 ({report.stars} ดาว) • ระดับ{' '}
+                            <strong>{report.difficulty}</strong>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                          {report.checks.map((c) => (
+                            <div
+                              key={c.label}
+                              className="p-2 rounded-lg bg-white border border-slate-200 flex items-start gap-2"
+                            >
+                              <span className={c.ok ? 'text-emerald-600' : 'text-amber-600'}>
+                                {c.ok ? '✓' : '⚠'}
+                              </span>
+                              <div>
+                                <div className="font-medium text-slate-800">{c.label}</div>
+                                <div className="text-[11px] text-slate-500">{c.detail}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </main>
     </div>
   );
 }
