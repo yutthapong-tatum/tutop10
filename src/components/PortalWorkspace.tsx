@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   DifficultyLevel,
+  normalizeDifficulty,
   QualityReport,
   detectDifficultyFromText,
 } from '@/lib/quality';
@@ -52,13 +53,13 @@ function docTypeBadgeClass(docType: string): string {
   }
 }
 
-function difficultyBadgeClass(diff: DifficultyLevel): string {
-  switch (diff) {
-    case 'Boss+':
+function difficultyBadgeClass(diff: DifficultyLevel | string): string {
+  switch (normalizeDifficulty(diff)) {
+    case 'BOSS':
       return 'bg-rose-600 text-white border-rose-600';
-    case 'Boss':
+    case 'TU':
       return 'bg-purple-600 text-white border-purple-600';
-    case 'Std':
+    case 'STD':
     default:
       return 'bg-emerald-600 text-white border-emerald-600';
   }
@@ -363,7 +364,9 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
       if (onlyUnread && doneIds.has(item.id)) return false;
 
       const report = item.quality ?? qualityMap[item.id];
-      const diff = report?.difficulty ?? detectDifficultyFromText(`${item.fileName} ${item.title}`);
+      const diff = normalizeDifficulty(
+        report?.difficulty ?? detectDifficultyFromText(`${item.fileName} ${item.title}`)
+      );
       if (selectedDifficulty !== 'all' && diff !== selectedDifficulty) return false;
 
       if (q) {
@@ -555,7 +558,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
             ระดับความยาก
           </div>
           <div className="grid grid-cols-4 gap-1 px-1">
-            {(['all', 'Std', 'Boss', 'Boss+'] as const).map((diff) => (
+            {(['all', 'STD', 'TU', 'BOSS'] as const).map((diff) => (
               <button
                 key={diff}
                 onClick={() => {
@@ -735,7 +738,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ค้นหาชื่อเรื่อง, วิชา, Std, Boss... (⌘K)"
+              placeholder="ค้นหาชื่อเรื่อง, วิชา, STD, TU, BOSS... (⌘K)"
               className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
             />
             {searchQuery && (
@@ -791,9 +794,10 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                 const isFav = favIds.has(lesson.id);
                 const subj = catalog.subjects.find((s) => s.id === lesson.subjectId);
                 const report = lesson.quality ?? qualityMap[lesson.id];
-                const difficulty =
+                const difficulty = normalizeDifficulty(
                   report?.difficulty ??
-                  detectDifficultyFromText(`${lesson.fileName} ${lesson.title}`);
+                    detectDifficultyFromText(`${lesson.fileName} ${lesson.title}`)
+                );
                 const isDetailOpen = expandedQualityId === lesson.id;
 
                 return (
@@ -970,7 +974,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                             {report.coverage && <span>{report.coverage}</span>}
                             <span>
                               คะแนน: {report.score}/100 ({report.stars} ดาว) • ระดับ{' '}
-                              <strong>{report.difficulty}</strong>
+                              <strong>{normalizeDifficulty(report.difficulty)}</strong>
                             </span>
                             {report.runtimeTests && (
                               <span className="px-2 py-0.5 rounded bg-white border border-slate-200">

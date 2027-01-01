@@ -38,8 +38,8 @@ export const MOCK_LESSONS: LessonItem[] = [
   },
   {
     id: 'mock-phys-3',
-    title: 'T1_Quiz10(Std)-บท1.5_อนุรักษ์พลังงาน',
-    fileName: 'T1_Quiz10(Std)-บท1.5_อนุรักษ์พลังงาน.html',
+    title: 'T1_Quiz10(STD)-บท1.5_อนุรักษ์พลังงาน',
+    fileName: 'T1_Quiz10(STD)-บท1.5_อนุรักษ์พลังงาน.html',
     fileKind: 'html',
     subjectId: 'subj-physic',
     subjectName: 'PHYSIC',
@@ -50,8 +50,8 @@ export const MOCK_LESSONS: LessonItem[] = [
   },
   {
     id: 'mock-phys-4',
-    title: 'T1_T4_Mock1(Std)-คละบท16-19_ฟิสิกส์',
-    fileName: 'T1_T4_Mock1(Std)-คละบท16-19_ฟิสิกส์.html',
+    title: 'T1_T4_Mock1(STD)-คละบท16-19_ฟิสิกส์',
+    fileName: 'T1_T4_Mock1(STD)-คละบท16-19_ฟิสิกส์.html',
     fileKind: 'html',
     subjectId: 'subj-physic',
     subjectName: 'PHYSIC',

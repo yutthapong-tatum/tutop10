@@ -1,7 +1,16 @@
 import { PDFDocument } from 'pdf-lib';
 import { LessonItem } from './types';
 
-export type DifficultyLevel = 'Std' | 'Boss' | 'Boss+';
+export type DifficultyLevel = 'STD' | 'TU' | 'BOSS';
+
+export function normalizeDifficulty(raw?: string | null): DifficultyLevel {
+  if (!raw) return 'STD';
+  const trimmed = raw.trim();
+  if (trimmed === 'BOSS' || /boss\s*\+/i.test(trimmed)) return 'BOSS';
+  if (/^(tu|bench(mark)?|hard|boss)$/i.test(trimmed)) return 'TU';
+  if (/^(std|standard)$/i.test(trimmed)) return 'STD';
+  return detectDifficultySignal(trimmed) ?? 'STD';
+}
 export type AuditStatus = 'PASS' | 'CONDITIONAL' | 'FAIL' | 'UNVERIFIED';
 
 export interface QualityIssue {
@@ -51,23 +60,26 @@ export interface QualityReport {
 }
 
 function detectDifficultySignal(text: string): DifficultyLevel | null {
-  const lower = text.toLowerCase();
-
-  // Boss+ signals
+  // BOSS signals (uppercase BOSS or legacy Boss+ / competition level)
   if (
-    /boss\s*\+|ระดับ\s*s\+|s\+|โอลิมปิก|ค่าย\s*1|ค่าย\s*2|ijso|posn|สอวน/i.test(lower)
+    /\(BOSS\)|(?:^|[\W_])BOSS(?:$|[\W_])/.test(text) ||
+    /boss\s*\+|ระดับ\s*s\+|s\+|โอลิมปิก|ค่าย\s*1|ค่าย\s*2|ijso|posn|สอวน/i.test(text)
   ) {
-    return 'Boss+';
+    return 'BOSS';
   }
 
-  // Boss signals
-  if (/\bboss\b|\(boss\s*\)|ยากมาก|เข้มข้น|โค้งสุดท้าย|tu\s*8\d|tu\s*9\d|เตรียมอุดม/i.test(lower)) {
-    return 'Boss';
+  // TU signals (new TU / general HARD / legacy Benchmark, Bench, or mixed-case Boss without +)
+  if (
+    /\((?:TU|HARD)\)|(?:^|[\W_])(?:TU|HARD)(?:$|[\W_])|\bbench(?:mark)?\b|\bboss\b|\(boss\s*\)|ยากมาก|เข้มข้น|โค้งสุดท้าย|tu\s*8\d|tu\s*9\d|เตรียมอุดม/i.test(
+      text
+    )
+  ) {
+    return 'TU';
   }
 
-  // Std signals
-  if (/\bstd\b|\(std\s*\)|standard|พื้นฐาน|เบื้องต้น/i.test(lower)) {
-    return 'Std';
+  // STD signals
+  if (/\bstd\b|\(std\s*\)|standard|พื้นฐาน|เบื้องต้น/i.test(text)) {
+    return 'STD';
   }
 
   return null;
@@ -87,8 +99,8 @@ export function detectDifficultyFromText(
   }
 
   // Default heuristic by category
-  if (/mock|exam|quiz/i.test(primaryText)) return 'Boss';
-  return 'Std';
+  if (/mock|exam|quiz/i.test(primaryText)) return 'TU';
+  return 'STD';
 }
 
 function defaultReadiness(lesson: LessonItem): string[] {

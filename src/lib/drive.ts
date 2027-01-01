@@ -1,6 +1,6 @@
 import { google, drive_v3 } from 'googleapis';
 import { buildDocTypes, buildSubjectSummaries, getMockCatalog } from './mock-data';
-import { QualityReport } from './quality';
+import { normalizeDifficulty, QualityReport } from './quality';
 import { FileKind, LessonItem, PortalCatalog } from './types';
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
@@ -137,7 +137,17 @@ async function loadDriveQualityReports(
     const parsed = JSON.parse(raw);
     const reports = parsed?.reports ?? parsed;
     if (reports && typeof reports === 'object') {
-      return reports;
+      const normalized: Record<string, Omit<QualityReport, 'lessonId'>> = {};
+      for (const [key, val] of Object.entries(reports)) {
+        if (val && typeof val === 'object') {
+          const item = val as Omit<QualityReport, 'lessonId'>;
+          normalized[key] = {
+            ...item,
+            difficulty: normalizeDifficulty(item.difficulty),
+          };
+        }
+      }
+      return normalized;
     }
   } catch {
     // Ignore malformed quality-reports.json
