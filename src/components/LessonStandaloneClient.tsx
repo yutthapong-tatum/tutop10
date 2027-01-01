@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { LessonItem } from '@/lib/types';
-import { PdfReader } from './PdfReader';
+import { LessonViewer } from './LessonViewer';
 
 const STORAGE_DONE_KEY = 'tutop10_done_ids_v1';
 const STORAGE_FAV_KEY = 'tutop10_fav_ids_v1';
@@ -62,7 +62,7 @@ export function LessonStandaloneClient({ lesson }: { lesson: LessonItem }) {
         </Link>
       </div>
       <div className="flex-1 min-h-0">
-        <PdfReader
+        <LessonViewer
           lesson={lesson}
           isDone={doneIds.has(lesson.id)}
           isFav={favIds.has(lesson.id)}

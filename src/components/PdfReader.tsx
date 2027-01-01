@@ -61,7 +61,7 @@ export function PdfReader({
         pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
         const loadingTask = pdfjsLib.getDocument({
-          url: `/api/pdf/${encodeURIComponent(lesson.id)}`,
+          url: `/api/file/${encodeURIComponent(lesson.id)}?kind=pdf`,
           withCredentials: false,
         });
 

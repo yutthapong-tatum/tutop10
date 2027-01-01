@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Study Portal — คลังบทเรียน PDF",
-  description: "Web Portal รวบรวมบทเรียน PDF จาก Google Drive เปิดอ่านบนเว็บได้ทันที",
+  title: "TU PORTAL — คลังบทเรียนและแบบฝึกหัด",
+  description: "Web Portal รวบรวมบทเรียน PDF และ Interactive HTML จาก Google Drive เปิดใช้งานบนเว็บได้ทันที",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

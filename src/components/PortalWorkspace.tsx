@@ -18,22 +18,26 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { DocType, LessonItem, PortalCatalog } from '@/lib/types';
-import { PdfReader } from './PdfReader';
+import { LessonItem, PortalCatalog } from '@/lib/types';
+import { LessonViewer } from './LessonViewer';
 
 const STORAGE_DONE_KEY = 'tutop10_done_ids_v1';
 const STORAGE_FAV_KEY = 'tutop10_fav_ids_v1';
 
-const DOC_TYPES: Array<'all' | DocType> = ['all', 'สรุป', 'แบบฝึกหัด', 'ข้อสอบ', 'อื่นๆ'];
-
-function docTypeBadgeClass(docType: DocType): string {
-  switch (docType) {
-    case 'สรุป':
-      return 'bg-sky-50 text-sky-700 border-sky-200';
-    case 'แบบฝึกหัด':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
+function docTypeBadgeClass(docType: string): string {
+  switch (docType.toUpperCase()) {
+    case 'EXAM':
     case 'ข้อสอบ':
       return 'bg-rose-50 text-rose-700 border-rose-200';
+    case 'MOCK':
+      return 'bg-orange-50 text-orange-700 border-orange-200';
+    case 'FLASH':
+      return 'bg-amber-50 text-amber-700 border-amber-200';
+    case 'STUDY_DECK':
+    case 'สรุป':
+      return 'bg-sky-50 text-sky-700 border-sky-200';
+    case 'STUDY_SITE':
+      return 'bg-violet-50 text-violet-700 border-violet-200';
     default:
       return 'bg-slate-100 text-slate-600 border-slate-200';
   }
@@ -51,7 +55,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
 
   const [selectedSubject, setSelectedSubject] = useState<string>('all');
   const [selectedTopic, setSelectedTopic] = useState<string>('all');
-  const [selectedType, setSelectedType] = useState<'all' | DocType>('all');
+  const [selectedType, setSelectedType] = useState<string>('all');
   const [onlySaved, setOnlySaved] = useState(false);
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -196,7 +200,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
             <BookOpen className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-sm text-slate-900 truncate">Study Portal</div>
+            <div className="font-bold text-sm text-slate-900 truncate">TU PORTAL</div>
             <div className="text-[11px] text-slate-500 flex items-center gap-1">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
@@ -319,7 +323,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
           <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             ประเภทเอกสาร
           </div>
-          {DOC_TYPES.map((t) => (
+          {['all', ...catalog.docTypes].map((t) => (
             <button
               key={t}
               onClick={() => {
@@ -332,7 +336,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <span># {t === 'all' ? 'ทุกประเภท' : t}</span>
+              <span># {t === 'all' ? 'ทุกหมวดหมู่' : t}</span>
             </button>
           ))}
         </div>
@@ -541,10 +545,13 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                         </div>
                         <div className="font-semibold text-sm text-slate-900 flex items-center gap-2">
                           <span className="truncate">{lesson.title}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-mono uppercase shrink-0">
+                            {lesson.fileKind}
+                          </span>
                         </div>
                         {lesson.sizeBytes && (
                           <div className="text-[11px] text-slate-400">
-                            PDF • {formatBytes(lesson.sizeBytes)}
+                            {lesson.fileKind.toUpperCase()} • {formatBytes(lesson.sizeBytes)}
                           </div>
                         )}
                       </div>
@@ -606,10 +613,10 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
           </div>
         </main>
 
-        {/* Split PDF Reader Pane */}
+        {/* Split Lesson Viewer Pane */}
         {activeLesson && (
           <section className="flex-1 h-full min-w-0 bg-white">
-            <PdfReader
+            <LessonViewer
               lesson={activeLesson}
               isDone={doneIds.has(activeLesson.id)}
               isFav={favIds.has(activeLesson.id)}

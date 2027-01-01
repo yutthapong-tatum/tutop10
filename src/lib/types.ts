@@ -1,13 +1,14 @@
-export type DocType = 'สรุป' | 'แบบฝึกหัด' | 'ข้อสอบ' | 'อื่นๆ';
+export type FileKind = 'pdf' | 'html';
 
 export interface LessonItem {
   id: string;
   title: string;
   fileName: string;
+  fileKind: FileKind;
   subjectId: string;
   subjectName: string;
   topicName: string;
-  docType: DocType;
+  docType: string;
   sizeBytes?: number;
   modifiedTime?: string;
   isMock?: boolean;
@@ -26,6 +27,7 @@ export interface PortalCatalog {
   mode: 'google-drive' | 'mock';
   syncedAt: string;
   subjects: SubjectSummary[];
+  docTypes: string[];
   lessons: LessonItem[];
   error?: string;
 }

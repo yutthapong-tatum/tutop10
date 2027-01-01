@@ -1,6 +1,6 @@
 import { google, drive_v3 } from 'googleapis';
-import { buildSubjectSummaries, getMockCatalog } from './mock-data';
-import { DocType, LessonItem, PortalCatalog } from './types';
+import { buildDocTypes, buildSubjectSummaries, getMockCatalog } from './mock-data';
+import { FileKind, LessonItem, PortalCatalog } from './types';
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const PDF_MIME = 'application/pdf';
@@ -53,16 +53,18 @@ export function getDriveClient(): drive_v3.Drive | null {
   return google.drive({ version: 'v3', auth });
 }
 
-function matchDocTypeFolder(folderName: string): DocType | null {
-  const normalized = folderName.trim();
-  if (normalized === 'สรุป') return 'สรุป';
-  if (normalized === 'แบบฝึกหัด') return 'แบบฝึกหัด';
-  if (normalized === 'ข้อสอบ') return 'ข้อสอบ';
+function detectFileKind(file: drive_v3.Schema$File): FileKind | null {
+  const name = (file.name ?? '').toLowerCase();
+  const mime = (file.mimeType ?? '').toLowerCase();
+  if (mime === PDF_MIME || name.endsWith('.pdf')) return 'pdf';
+  if (mime === 'text/html' || mime === 'application/xhtml+xml' || name.endsWith('.html') || name.endsWith('.htm')) {
+    return 'html';
+  }
   return null;
 }
 
-function stripPdfExtension(name: string): string {
-  return name.replace(/\.pdf$/i, '').trim();
+function stripExtension(name: string): string {
+  return name.replace(/\.(pdf|html?)$/i, '').trim();
 }
 
 async function listFolderChildren(
@@ -74,7 +76,7 @@ async function listFolderChildren(
 
   do {
     const res = await drive.files.list({
-      q: `'${folderId}' in parents and trashed = false and (mimeType = '${FOLDER_MIME}' or mimeType = '${PDF_MIME}')`,
+      q: `'${folderId}' in parents and trashed = false`,
       fields: 'nextPageToken, files(id, name, mimeType, size, modifiedTime)',
       orderBy: 'folder, name',
       pageSize: 200,
@@ -120,85 +122,70 @@ export async function getPortalCatalog(forceRefresh = false): Promise<PortalCata
         const subjectName = subjectFolder.name!;
         const subjectChildren = await listFolderChildren(drive, subjectId);
 
-        // PDFs directly under Subject folder
+        // Files directly under Subject folder
         for (const item of subjectChildren) {
-          if (item.mimeType === PDF_MIME && item.id && item.name) {
+          const kind = detectFileKind(item);
+          if (kind && item.id && item.name) {
             lessons.push({
               id: item.id,
-              title: stripPdfExtension(item.name),
+              title: stripExtension(item.name),
               fileName: item.name,
+              fileKind: kind,
               subjectId,
               subjectName,
-              topicName: 'ทั่วไป',
-              docType: 'อื่นๆ',
+              topicName: 'GENERAL',
+              docType: 'GENERAL',
               sizeBytes: item.size ? Number(item.size) : undefined,
               modifiedTime: item.modifiedTime ?? undefined,
             });
           }
         }
 
-        // Subfolders under Subject: either DocType folder or Topic folder
-        const level2Folders = subjectChildren.filter((f) => f.mimeType === FOLDER_MIME && f.id && f.name);
+        // Level 2 folders under Subject (e.g. EXAM, FLASH, MOCK, STUDY_DECK, STUDY_SITE)
+        const categoryFolders = subjectChildren.filter((f) => f.mimeType === FOLDER_MIME && f.id && f.name);
         await Promise.all(
-          level2Folders.map(async (l2Folder) => {
-            const directDocType = matchDocTypeFolder(l2Folder.name!);
-            const l2Children = await listFolderChildren(drive, l2Folder.id!);
+          categoryFolders.map(async (catFolder) => {
+            const docType = catFolder.name!.trim();
+            const catChildren = await listFolderChildren(drive, catFolder.id!);
 
-            if (directDocType) {
-              for (const pdf of l2Children) {
-                if (pdf.mimeType === PDF_MIME && pdf.id && pdf.name) {
-                  lessons.push({
-                    id: pdf.id,
-                    title: stripPdfExtension(pdf.name),
-                    fileName: pdf.name,
-                    subjectId,
-                    subjectName,
-                    topicName: 'ทั่วไป',
-                    docType: directDocType,
-                    sizeBytes: pdf.size ? Number(pdf.size) : undefined,
-                    modifiedTime: pdf.modifiedTime ?? undefined,
-                  });
-                }
-              }
-              return;
-            }
-
-            // Level 2 is a Topic folder
-            const topicName = l2Folder.name!;
-            for (const item of l2Children) {
-              if (item.mimeType === PDF_MIME && item.id && item.name) {
+            for (const item of catChildren) {
+              const kind = detectFileKind(item);
+              if (kind && item.id && item.name) {
                 lessons.push({
                   id: item.id,
-                  title: stripPdfExtension(item.name),
+                  title: stripExtension(item.name),
                   fileName: item.name,
+                  fileKind: kind,
                   subjectId,
                   subjectName,
-                  topicName,
-                  docType: 'อื่นๆ',
+                  topicName: docType,
+                  docType,
                   sizeBytes: item.size ? Number(item.size) : undefined,
                   modifiedTime: item.modifiedTime ?? undefined,
                 });
               }
             }
 
-            // Level 3 under Topic: DocType folders (สรุป / แบบฝึกหัด / ข้อสอบ)
-            const level3Folders = l2Children.filter((f) => f.mimeType === FOLDER_MIME && f.id && f.name);
+            // Optional Level 3 subfolders inside Category (e.g. PHYSIC/EXAM/บทที่1/quiz.html)
+            const level3Folders = catChildren.filter((f) => f.mimeType === FOLDER_MIME && f.id && f.name);
             await Promise.all(
               level3Folders.map(async (l3Folder) => {
-                const docType = matchDocTypeFolder(l3Folder.name!) ?? 'อื่นๆ';
+                const subTopic = l3Folder.name!.trim();
                 const l3Children = await listFolderChildren(drive, l3Folder.id!);
-                for (const pdf of l3Children) {
-                  if (pdf.mimeType === PDF_MIME && pdf.id && pdf.name) {
+                for (const item of l3Children) {
+                  const kind = detectFileKind(item);
+                  if (kind && item.id && item.name) {
                     lessons.push({
-                      id: pdf.id,
-                      title: stripPdfExtension(pdf.name),
-                      fileName: pdf.name,
+                      id: item.id,
+                      title: stripExtension(item.name),
+                      fileName: item.name,
+                      fileKind: kind,
                       subjectId,
                       subjectName,
-                      topicName,
+                      topicName: `${docType} / ${subTopic}`,
                       docType,
-                      sizeBytes: pdf.size ? Number(pdf.size) : undefined,
-                      modifiedTime: pdf.modifiedTime ?? undefined,
+                      sizeBytes: item.size ? Number(item.size) : undefined,
+                      modifiedTime: item.modifiedTime ?? undefined,
                     });
                   }
                 }
@@ -212,7 +199,7 @@ export async function getPortalCatalog(forceRefresh = false): Promise<PortalCata
     lessons.sort((a, b) => {
       const s = a.subjectName.localeCompare(b.subjectName, 'th');
       if (s !== 0) return s;
-      const t = a.topicName.localeCompare(b.topicName, 'th');
+      const t = a.docType.localeCompare(b.docType, 'th');
       if (t !== 0) return t;
       return a.title.localeCompare(b.title, 'th');
     });
@@ -221,6 +208,7 @@ export async function getPortalCatalog(forceRefresh = false): Promise<PortalCata
       mode: 'google-drive',
       syncedAt: new Date().toISOString(),
       subjects: buildSubjectSummaries(lessons),
+      docTypes: buildDocTypes(lessons),
       lessons,
     };
 
