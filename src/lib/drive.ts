@@ -68,6 +68,30 @@ function stripExtension(name: string): string {
   return name.replace(/\.(pdf|html?)$/i, '').trim();
 }
 
+function detectDocTypeFromFileName(fileName: string, kind: FileKind): string {
+  const lower = fileName.toLowerCase();
+
+  if (/(?:^|[\W_])mock\d*/i.test(lower)) {
+    return 'MOCK';
+  }
+  if (/(?:^|[\W_])(quiz|exam|test)|ข้อสอบ|แนวข้อสอบ/i.test(lower)) {
+    return 'EXAM';
+  }
+  if (/(?:^|[\W_])flash(card)?s?|แฟลชการ์ด/i.test(lower)) {
+    return 'FLASH';
+  }
+  if (/slidesite|studysite|(?:^|[\W_])site(?:$|[\W_])/i.test(lower)) {
+    return 'STUDY_SITE';
+  }
+  if (/(?:^|[\W_])(deck|slide|summary)(?:$|[\W_])|สรุป/i.test(lower) || kind === 'pdf') {
+    return 'STUDY_DECK';
+  }
+  if (kind === 'html') {
+    return 'STUDY_SITE';
+  }
+  return 'GENERAL';
+}
+
 async function listFolderChildren(
   drive: drive_v3.Drive,
   folderId: string
@@ -150,10 +174,11 @@ export async function getPortalCatalog(forceRefresh = false): Promise<PortalCata
         const subjectName = subjectFolder.name!;
         const subjectChildren = await listFolderChildren(drive, subjectId);
 
-        // Files directly under Subject folder
+        // Files directly under Subject folder (auto-classify docType/topicName from filename)
         for (const item of subjectChildren) {
           const kind = detectFileKind(item);
           if (kind && item.id && item.name) {
+            const inferredType = detectDocTypeFromFileName(item.name, kind);
             lessons.push({
               id: item.id,
               title: stripExtension(item.name),
@@ -161,8 +186,8 @@ export async function getPortalCatalog(forceRefresh = false): Promise<PortalCata
               fileKind: kind,
               subjectId,
               subjectName,
-              topicName: 'GENERAL',
-              docType: 'GENERAL',
+              topicName: inferredType,
+              docType: inferredType,
               sizeBytes: item.size ? Number(item.size) : undefined,
               modifiedTime: item.modifiedTime ?? undefined,
             });
