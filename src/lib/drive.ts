@@ -1,5 +1,6 @@
 import { google, drive_v3 } from 'googleapis';
 import { buildDocTypes, buildSubjectSummaries, getMockCatalog } from './mock-data';
+import { QualityReport } from './quality';
 import { FileKind, LessonItem, PortalCatalog } from './types';
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
@@ -94,6 +95,32 @@ async function listFolderChildren(
   return files;
 }
 
+async function loadDriveQualityReports(
+  drive: drive_v3.Drive,
+  rootChildren: drive_v3.Schema$File[]
+): Promise<Record<string, Omit<QualityReport, 'lessonId'>>> {
+  const reportFile = rootChildren.find(
+    (f) => f.name?.toLowerCase() === 'quality-reports.json' && f.id
+  );
+  if (!reportFile?.id) return {};
+
+  try {
+    const res = await drive.files.get(
+      { fileId: reportFile.id, alt: 'media', supportsAllDrives: true },
+      { responseType: 'text' }
+    );
+    const raw = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+    const parsed = JSON.parse(raw);
+    const reports = parsed?.reports ?? parsed;
+    if (reports && typeof reports === 'object') {
+      return reports;
+    }
+  } catch {
+    // Ignore malformed quality-reports.json
+  }
+  return {};
+}
+
 export async function getPortalCatalog(forceRefresh = false): Promise<PortalCatalog> {
   if (!isDriveConfigured()) {
     return getMockCatalog();
@@ -113,6 +140,7 @@ export async function getPortalCatalog(forceRefresh = false): Promise<PortalCata
   try {
     const rootChildren = await listFolderChildren(drive, rootId);
     const subjectFolders = rootChildren.filter((f) => f.mimeType === FOLDER_MIME && f.id && f.name);
+    const driveQualityMap = await loadDriveQualityReports(drive, rootChildren);
 
     const lessons: LessonItem[] = [];
 
@@ -195,6 +223,17 @@ export async function getPortalCatalog(forceRefresh = false): Promise<PortalCata
         );
       })
     );
+
+    for (const lesson of lessons) {
+      const matched = driveQualityMap[lesson.id] ?? driveQualityMap[lesson.fileName];
+      if (matched) {
+        lesson.quality = {
+          ...matched,
+          lessonId: lesson.id,
+          source: 'ai',
+        };
+      }
+    }
 
     lessons.sort((a, b) => {
       const s = a.subjectName.localeCompare(b.subjectName, 'th');

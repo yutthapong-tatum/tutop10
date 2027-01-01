@@ -14,6 +14,7 @@ export interface QualityReport {
   checks: Array<{ label: string; ok: boolean; detail: string }>;
   pageCount?: number;
   inspectedAt: string;
+  source?: 'ai' | 'heuristic';
 }
 
 export function detectDifficultyFromText(text: string): DifficultyLevel {

@@ -148,8 +148,8 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
 
     async function inspectMissing() {
       const missingIds = catalog.lessons
-        .map((l) => l.id)
-        .filter((id) => !qualityMap[id]);
+        .filter((l) => !l.quality && !qualityMap[l.id])
+        .map((l) => l.id);
 
       if (missingIds.length === 0) return;
 
@@ -281,7 +281,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
       if (onlySaved && !favIds.has(item.id)) return false;
       if (onlyUnread && doneIds.has(item.id)) return false;
 
-      const report = qualityMap[item.id];
+      const report = item.quality ?? qualityMap[item.id];
       const diff = report?.difficulty ?? detectDifficultyFromText(`${item.fileName} ${item.title}`);
       if (selectedDifficulty !== 'all' && diff !== selectedDifficulty) return false;
 
@@ -680,7 +680,7 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                 const isDone = doneIds.has(lesson.id);
                 const isFav = favIds.has(lesson.id);
                 const subj = catalog.subjects.find((s) => s.id === lesson.subjectId);
-                const report = qualityMap[lesson.id];
+                const report = lesson.quality ?? qualityMap[lesson.id];
                 const difficulty =
                   report?.difficulty ??
                   detectDifficultyFromText(`${lesson.fileName} ${lesson.title}`);
@@ -765,6 +765,15 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                                   ({report.pageCount} หน้า)
                                 </span>
                               )}
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                                  report.source === 'ai'
+                                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {report.source === 'ai' ? '🤖 AI ตรวจแล้ว' : '⚙️ ตรวจโครงสร้าง'}
+                              </span>
                             </>
                           ) : (
                             <span className="text-[11px] text-slate-400">

@@ -1,3 +1,5 @@
+import type { QualityReport } from './quality';
+
 export type FileKind = 'pdf' | 'html';
 
 export interface LessonItem {
@@ -12,6 +14,7 @@ export interface LessonItem {
   sizeBytes?: number;
   modifiedTime?: string;
   isMock?: boolean;
+  quality?: QualityReport;
 }
 
 export interface SubjectSummary {
