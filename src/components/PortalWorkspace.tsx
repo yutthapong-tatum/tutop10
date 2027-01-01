@@ -22,7 +22,12 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { DifficultyLevel, QualityReport, detectDifficultyFromText } from '@/lib/quality';
+import {
+  AuditStatus,
+  DifficultyLevel,
+  QualityReport,
+  detectDifficultyFromText,
+} from '@/lib/quality';
 import { PortalCatalog } from '@/lib/types';
 
 const STORAGE_DONE_KEY = 'tutop10_done_ids_v1';
@@ -57,6 +62,20 @@ function difficultyBadgeClass(diff: DifficultyLevel): string {
     case 'Std':
     default:
       return 'bg-emerald-600 text-white border-emerald-600';
+  }
+}
+
+function auditBadgeClass(status: AuditStatus): string {
+  switch (status) {
+    case 'PASS':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-300';
+    case 'CONDITIONAL':
+      return 'bg-amber-50 text-amber-700 border-amber-300';
+    case 'FAIL':
+      return 'bg-rose-50 text-rose-700 border-rose-300';
+    case 'UNVERIFIED':
+    default:
+      return 'bg-slate-100 text-slate-600 border-slate-300';
   }
 }
 
@@ -741,6 +760,15 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                                 </span>
                               </span>
                               <span className="text-slate-300">|</span>
+                              {report.auditStatus && (
+                                <span
+                                  className={`text-[11px] font-bold px-2 py-0.5 rounded border ${auditBadgeClass(
+                                    report.auditStatus
+                                  )}`}
+                                >
+                                  {report.auditStatus}
+                                </span>
+                              )}
                               <span
                                 className={`font-medium ${
                                   report.verdict === 'พร้อมใช้งาน'
@@ -752,6 +780,11 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                               >
                                 {report.verdict === 'พร้อมใช้งาน' ? '✅' : '⚠️'} {report.verdict}
                               </span>
+                              {report.coverage && (
+                                <span className="text-[11px] text-slate-600">
+                                  ({report.coverage})
+                                </span>
+                              )}
                               {report.readiness.map((r) => (
                                 <span
                                   key={r}
@@ -864,14 +897,74 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
 
                     {/* Expandable Quality Inspection Details */}
                     {isDetailOpen && report && (
-                      <div className="px-4 sm:px-5 pb-4 pt-1 bg-slate-50/80 border-t border-slate-100 text-xs space-y-2.5">
+                      <div className="px-4 sm:px-5 pb-4 pt-2 bg-slate-50/80 border-t border-slate-100 text-xs space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="font-medium text-slate-800">{report.summary}</div>
-                          <span className="text-[11px] text-slate-500">
-                            คะแนนคุณภาพรวม: {report.score}/100 ({report.stars} ดาว) • ระดับ{' '}
-                            <strong>{report.difficulty}</strong>
-                          </span>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
+                            <span>
+                              คะแนน: {report.score}/100 ({report.stars} ดาว) • ระดับ{' '}
+                              <strong>{report.difficulty}</strong>
+                            </span>
+                            {report.runtimeTests && (
+                              <span className="px-2 py-0.5 rounded bg-white border border-slate-200">
+                                Runtime: {report.runtimeTests.passed}/{report.runtimeTests.total} ผ่าน
+                              </span>
+                            )}
+                          </div>
                         </div>
+
+                        {report.issues && report.issues.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="font-semibold text-rose-700">
+                              ข้อผิดพลาดที่พบ ({report.issues.length} จุด):
+                            </div>
+                            {report.issues.map((iss, idx) => (
+                              <div
+                                key={idx}
+                                className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200 space-y-1"
+                              >
+                                <div className="flex items-center gap-2 font-semibold text-rose-800">
+                                  <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-rose-600 text-white">
+                                    {iss.severity}
+                                  </span>
+                                  <span>ตำแหน่ง: {iss.location}</span>
+                                </div>
+                                <div className="text-slate-700">
+                                  <strong>ที่ผิด:</strong> {iss.wrongContent} — {iss.reason}
+                                </div>
+                                <div className="text-emerald-800">
+                                  <strong>ที่ถูกต้อง:</strong> {iss.fix}
+                                  {iss.reference ? ` (${iss.reference})` : ''}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {report.questionAudit && report.questionAudit.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="font-semibold text-slate-700">
+                              หลักฐานตรวจรายข้อ ({report.questionAudit.length} ข้อ):
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {report.questionAudit.map((qa, idx) => (
+                                <span
+                                  key={idx}
+                                  title={`AI: ${qa.independentAnswer} | เฉลย: ${qa.originalAnswer} — ${qa.evidence}`}
+                                  className={`px-2 py-0.5 rounded border text-[11px] ${
+                                    qa.verified
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                      : 'bg-rose-50 border-rose-200 text-rose-700 font-semibold'
+                                  }`}
+                                >
+                                  ข้อ {qa.questionNo}: {qa.verified ? '✓' : '✗'} ({qa.independentAnswer}
+                                  /{qa.originalAnswer})
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                           {report.checks.map((c) => (
                             <div

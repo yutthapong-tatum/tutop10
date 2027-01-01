@@ -2,15 +2,48 @@ import { PDFDocument } from 'pdf-lib';
 import { LessonItem } from './types';
 
 export type DifficultyLevel = 'Std' | 'Boss' | 'Boss+';
+export type AuditStatus = 'PASS' | 'CONDITIONAL' | 'FAIL' | 'UNVERIFIED';
+
+export interface QualityIssue {
+  location: string;
+  severity: 'critical' | 'minor';
+  wrongContent: string;
+  reason: string;
+  fix: string;
+  reference?: string;
+}
+
+export interface QuestionAuditItem {
+  questionNo: number | string;
+  independentAnswer: string;
+  originalAnswer: string;
+  verified: boolean;
+  evidence: string;
+}
 
 export interface QualityReport {
   lessonId: string;
+  fileId?: string;
+  modifiedTime?: string;
+  contentHash?: string;
+  auditStatus?: AuditStatus;
+  coverage?: string;
+  criticalErrors?: number;
+  verificationMethod?: string[];
+  runtimeTests?: {
+    total: number;
+    passed: number;
+    failed: number;
+  };
+  verificationConfidence?: 'HIGH' | 'MEDIUM' | 'LOW';
   stars: number; // 1 to 5
   score: number; // 0 to 100
   difficulty: DifficultyLevel;
   readiness: string[]; // e.g. ['พร้อมใช้เรียน', 'พร้อมใช้สอบ', 'ใช้อ้างอิง']
   verdict: 'พร้อมใช้งาน' | 'พอใช้ได้' | 'ควรตรวจสอบ';
   summary: string;
+  questionAudit?: QuestionAuditItem[];
+  issues?: QualityIssue[];
   checks: Array<{ label: string; ok: boolean; detail: string }>;
   pageCount?: number;
   inspectedAt: string;

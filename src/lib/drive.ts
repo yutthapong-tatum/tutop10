@@ -225,7 +225,11 @@ export async function getPortalCatalog(forceRefresh = false): Promise<PortalCata
     );
 
     for (const lesson of lessons) {
-      const matched = driveQualityMap[lesson.id] ?? driveQualityMap[lesson.fileName];
+      const relKey = `${lesson.subjectName}/${lesson.topicName}/${lesson.fileName}`;
+      const matched =
+        driveQualityMap[lesson.id] ??
+        driveQualityMap[relKey] ??
+        driveQualityMap[lesson.fileName];
       if (matched) {
         lesson.quality = {
           ...matched,
