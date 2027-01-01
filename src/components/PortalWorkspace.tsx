@@ -27,7 +27,7 @@ import {
   QualityReport,
   detectDifficultyFromText,
 } from '@/lib/quality';
-import { PortalCatalog } from '@/lib/types';
+import { LessonItem, PortalCatalog } from '@/lib/types';
 
 const STORAGE_DONE_KEY = 'tutop10_done_ids_v1';
 const STORAGE_FAV_KEY = 'tutop10_fav_ids_v1';
@@ -93,6 +93,52 @@ function getStudentDecision(report: QualityReport): {
     label: '⏳ รอตรวจสอบเนื้อหา',
     badgeClass: 'bg-slate-100 text-slate-600 border-slate-200',
   };
+}
+
+function classifyLessonUsability(report?: QualityReport): 'pass' | 'fail' | 'pending' {
+  if (!report) return 'pending';
+  if (
+    report.auditStatus === 'FAIL' ||
+    (report.criticalErrors ?? 0) > 0 ||
+    report.verdict === 'ควรตรวจสอบ'
+  ) {
+    return 'fail';
+  }
+  if (
+    report.auditStatus === 'PASS' ||
+    report.auditStatus === 'CONDITIONAL' ||
+    (report.stars >= 4 && (report.criticalErrors ?? 0) === 0)
+  ) {
+    return 'pass';
+  }
+  return 'pending';
+}
+
+function countUsability(
+  lessons: LessonItem[],
+  qualityMap: Record<string, QualityReport>
+): { pass: number; fail: number } {
+  let pass = 0;
+  let fail = 0;
+  for (const l of lessons) {
+    const status = classifyLessonUsability(l.quality ?? qualityMap[l.id]);
+    if (status === 'pass') pass++;
+    else if (status === 'fail') fail++;
+  }
+  return { pass, fail };
+}
+
+function renderUsabilityCounts(pass: number, fail: number) {
+  if (pass === 0 && fail === 0) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 ml-1 text-[11px] tabular-nums shrink-0"
+      title={`ผ่านใช้งานได้ ${pass} ไฟล์ / ไม่ผ่าน ${fail} ไฟล์`}
+    >
+      <span className="text-emerald-600 font-semibold">{pass}</span>
+      {fail > 0 && <span className="text-rose-600 font-semibold">{fail}</span>}
+    </span>
+  );
 }
 
 function formatBytes(bytes?: number): string {
@@ -401,12 +447,25 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
               <FolderOpen className="w-3.5 h-3.5 text-slate-500" />
               <span>ทุกวิชา (ทั้งหมด)</span>
             </span>
-            <span className="text-[11px] text-slate-500 tabular-nums">{catalog.lessons.length}</span>
+            {(() => {
+              const { pass, fail } = countUsability(catalog.lessons, qualityMap);
+              return (
+                <span className="inline-flex items-center text-[11px] text-slate-500 tabular-nums shrink-0">
+                  <span>{catalog.lessons.length}</span>
+                  {renderUsabilityCounts(pass, fail)}
+                </span>
+              );
+            })()}
           </button>
 
           {catalog.subjects.map((subject) => {
             const isExpanded = expandedSubjects.has(subject.id);
             const isSubjectSelected = selectedSubject === subject.id && selectedTopic === 'all';
+            const subjectLessons = catalog.lessons.filter((l) => l.subjectId === subject.id);
+            const { pass: subjectPass, fail: subjectFail } = countUsability(
+              subjectLessons,
+              qualityMap
+            );
             return (
               <div key={subject.id} className="space-y-0.5">
                 <div className="flex items-center gap-0.5">
@@ -438,8 +497,9 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                       <span>{subject.icon}</span>
                       <span className="truncate">{subject.name}</span>
                     </span>
-                    <span className="text-[11px] opacity-60 tabular-nums shrink-0 ml-1">
-                      {subject.count}
+                    <span className="inline-flex items-center text-[11px] tabular-nums shrink-0 ml-1">
+                      <span className="opacity-60">{subject.count}</span>
+                      {renderUsabilityCounts(subjectPass, subjectFail)}
                     </span>
                   </button>
                 </div>
@@ -448,9 +508,11 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                   <div className="pl-6 space-y-0.5">
                     {subject.topics.map((topic) => {
                       const active = selectedSubject === subject.id && selectedTopic === topic;
-                      const topicCount = catalog.lessons.filter(
-                        (l) => l.subjectId === subject.id && l.topicName === topic
-                      ).length;
+                      const topicLessons = subjectLessons.filter((l) => l.topicName === topic);
+                      const { pass: topicPass, fail: topicFail } = countUsability(
+                        topicLessons,
+                        qualityMap
+                      );
                       return (
                         <button
                           key={topic}
@@ -467,7 +529,9 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                         >
                           <Folder className="w-3 h-3 shrink-0 opacity-60" />
                           <span className="truncate">
-                            {topic} <span className="opacity-60 tabular-nums">({topicCount})</span>
+                            {topic}{' '}
+                            <span className="opacity-60 tabular-nums">({topicLessons.length})</span>
+                            {renderUsabilityCounts(topicPass, topicFail)}
                           </span>
                         </button>
                       );
