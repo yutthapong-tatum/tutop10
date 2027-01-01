@@ -23,7 +23,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  AuditStatus,
   DifficultyLevel,
   QualityReport,
   detectDifficultyFromText,
@@ -65,18 +64,35 @@ function difficultyBadgeClass(diff: DifficultyLevel): string {
   }
 }
 
-function auditBadgeClass(status: AuditStatus): string {
-  switch (status) {
-    case 'PASS':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-300';
-    case 'CONDITIONAL':
-      return 'bg-amber-50 text-amber-700 border-amber-300';
-    case 'FAIL':
-      return 'bg-rose-50 text-rose-700 border-rose-300';
-    case 'UNVERIFIED':
-    default:
-      return 'bg-slate-100 text-slate-600 border-slate-300';
+function getStudentDecision(report: QualityReport): {
+  label: string;
+  badgeClass: string;
+} {
+  if (report.auditStatus === 'FAIL' || (report.criticalErrors ?? 0) > 0) {
+    return {
+      label: '❌ พบจุดผิด — อย่าเพิ่งใช้',
+      badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+    };
   }
+  if (report.auditStatus === 'PASS') {
+    return {
+      label: '✅ พร้อมใช้งาน 100%',
+      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    };
+  }
+  if (
+    report.auditStatus === 'CONDITIONAL' ||
+    (report.auditStatus === 'UNVERIFIED' && (report.criticalErrors ?? 0) === 0 && report.stars >= 4)
+  ) {
+    return {
+      label: '✅ เนื้อหาผ่าน — อ่าน/ทำได้',
+      badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
+    };
+  }
+  return {
+    label: '⏳ รอตรวจสอบเนื้อหา',
+    badgeClass: 'bg-slate-100 text-slate-600 border-slate-200',
+  };
 }
 
 function formatBytes(bytes?: number): string {
@@ -749,65 +765,35 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                           <ExternalLink className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 text-blue-500" />
                         </div>
 
-                        {/* Quality Summary Strip */}
-                        <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                        {/* Clean Student-Friendly Quality Strip */}
+                        <div className="flex items-center gap-2 flex-wrap text-xs">
                           {report ? (
-                            <>
-                              <span className="inline-flex items-center gap-1.5">
-                                {renderStars(report.stars)}
-                                <span className="font-semibold text-slate-700">
-                                  {report.stars}/5
-                                </span>
-                              </span>
-                              <span className="text-slate-300">|</span>
-                              {report.auditStatus && (
-                                <span
-                                  className={`text-[11px] font-bold px-2 py-0.5 rounded border ${auditBadgeClass(
-                                    report.auditStatus
-                                  )}`}
-                                >
-                                  {report.auditStatus}
-                                </span>
-                              )}
-                              <span
-                                className={`font-medium ${
-                                  report.verdict === 'พร้อมใช้งาน'
-                                    ? 'text-emerald-700'
-                                    : report.verdict === 'พอใช้ได้'
-                                      ? 'text-amber-700'
-                                      : 'text-rose-700'
-                                }`}
-                              >
-                                {report.verdict === 'พร้อมใช้งาน' ? '✅' : '⚠️'} {report.verdict}
-                              </span>
-                              {report.coverage && (
-                                <span className="text-[11px] text-slate-600">
-                                  ({report.coverage})
-                                </span>
-                              )}
-                              {report.readiness.map((r) => (
-                                <span
-                                  key={r}
-                                  className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px]"
-                                >
-                                  {r}
-                                </span>
-                              ))}
-                              {report.pageCount && (
-                                <span className="text-slate-500 text-[11px]">
-                                  ({report.pageCount} หน้า)
-                                </span>
-                              )}
-                              <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded border ${
-                                  report.source === 'ai'
-                                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                    : 'bg-slate-100 text-slate-500 border-slate-200'
-                                }`}
-                              >
-                                {report.source === 'ai' ? '🤖 AI ตรวจแล้ว' : '⚙️ ตรวจโครงสร้าง'}
-                              </span>
-                            </>
+                            (() => {
+                              const decision = getStudentDecision(report);
+                              return (
+                                <>
+                                  <span className="inline-flex items-center gap-1">
+                                    {renderStars(report.stars)}
+                                    <span className="font-semibold text-slate-700">
+                                      {report.stars}/5
+                                    </span>
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${decision.badgeClass}`}
+                                  >
+                                    {decision.label}
+                                  </span>
+                                  {report.readiness.slice(0, 2).map((r) => (
+                                    <span
+                                      key={r}
+                                      className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px]"
+                                    >
+                                      {r}
+                                    </span>
+                                  ))}
+                                </>
+                              );
+                            })()
                           ) : (
                             <span className="text-[11px] text-slate-400">
                               กำลังวิเคราะห์คุณภาพไฟล์...
@@ -901,6 +887,12 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="font-medium text-slate-800">{report.summary}</div>
                           <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
+                            {report.auditStatus && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
+                                QA: {report.auditStatus}
+                              </span>
+                            )}
+                            {report.coverage && <span>{report.coverage}</span>}
                             <span>
                               คะแนน: {report.score}/100 ({report.stars} ดาว) • ระดับ{' '}
                               <strong>{report.difficulty}</strong>
