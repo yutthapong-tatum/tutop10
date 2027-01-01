@@ -135,8 +135,8 @@ function renderUsabilityCounts(pass: number, fail: number) {
       className="inline-flex items-center gap-1 ml-1 text-[11px] tabular-nums shrink-0"
       title={`ผ่านใช้งานได้ ${pass} ไฟล์ / ไม่ผ่าน ${fail} ไฟล์`}
     >
-      <span className="text-emerald-600 font-semibold">{pass}</span>
-      {fail > 0 && <span className="text-rose-600 font-semibold">{fail}</span>}
+      <span className="text-emerald-600 font-semibold">✓{pass}</span>
+      {fail > 0 && <span className="text-rose-600 font-semibold">✕{fail}</span>}
     </span>
   );
 }
@@ -427,8 +427,14 @@ export function PortalWorkspace({ initialCatalog }: { initialCatalog: PortalCata
       <div className="flex-1 overflow-y-auto p-3 space-y-5">
         {/* Subjects & Topics Tree */}
         <div className="space-y-1">
-          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            คลังวิชาและบทเรียน
+          <div className="px-2 pb-1 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              คลังวิชาและบทเรียน
+            </span>
+            <span className="text-[10px] text-slate-400 whitespace-nowrap">
+              รวม · <span className="text-emerald-600 font-semibold">✓ผ่าน</span> ·{' '}
+              <span className="text-rose-600 font-semibold">✕ไม่ผ่าน</span>
+            </span>
           </div>
 
           <button
