@@ -50,7 +50,7 @@ export interface QualityReport {
   source?: 'ai' | 'heuristic';
 }
 
-export function detectDifficultyFromText(text: string): DifficultyLevel {
+function detectDifficultySignal(text: string): DifficultyLevel | null {
   const lower = text.toLowerCase();
 
   // Boss+ signals
@@ -70,8 +70,24 @@ export function detectDifficultyFromText(text: string): DifficultyLevel {
     return 'Std';
   }
 
+  return null;
+}
+
+export function detectDifficultyFromText(
+  primaryText: string,
+  fallbackContent?: string
+): DifficultyLevel {
+  // Prioritize explicit tags in filename/title before inspecting body content
+  const primaryMatch = detectDifficultySignal(primaryText);
+  if (primaryMatch) return primaryMatch;
+
+  if (fallbackContent) {
+    const contentMatch = detectDifficultySignal(fallbackContent);
+    if (contentMatch) return contentMatch;
+  }
+
   // Default heuristic by category
-  if (/mock|exam|quiz/i.test(lower)) return 'Boss';
+  if (/mock|exam|quiz/i.test(primaryText)) return 'Boss';
   return 'Std';
 }
 
@@ -148,7 +164,10 @@ export function analyzeHtmlContent(lesson: LessonItem, html: string): QualityRep
 
   const clampedScore = Math.min(100, Math.max(20, score));
   const stars = Math.max(1, Math.min(5, Math.round((clampedScore / 100) * 5)));
-  const difficulty = detectDifficultyFromText(`${lesson.fileName} ${textOnly.slice(0, 2000)}`);
+  const difficulty = detectDifficultyFromText(
+    `${lesson.fileName} ${lesson.title}`,
+    textOnly.slice(0, 2000)
+  );
   const readiness = defaultReadiness(lesson);
 
   const verdict: QualityReport['verdict'] =
