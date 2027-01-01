@@ -100,7 +100,7 @@ function classifyLessonUsability(report?: QualityReport): 'pass' | 'fail' | 'pen
   if (
     report.auditStatus === 'FAIL' ||
     (report.criticalErrors ?? 0) > 0 ||
-    report.verdict === 'ควรตรวจสอบ'
+    (!report.auditStatus && report.verdict === 'ควรตรวจสอบ')
   ) {
     return 'fail';
   }
